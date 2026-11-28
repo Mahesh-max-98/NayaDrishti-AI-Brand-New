@@ -77,6 +77,8 @@ class HealthAndReadinessTests(unittest.TestCase):
                 "initializing": True,
                 "scheduler_running": False,
                 "reason": "initialization_pending",
+                "init_stage": "schema_migrations",
+                "init_error_type": None,
             },
         ):
             response = self.client.get("/ready")
@@ -85,6 +87,7 @@ class HealthAndReadinessTests(unittest.TestCase):
         self.assertEqual(payload["diagnostics"]["reason"], "initialization_pending")
         self.assertTrue(payload["diagnostics"]["initializing"])
         self.assertFalse(payload["diagnostics"]["scheduler_running"])
+        self.assertEqual(payload["diagnostics"]["init_stage"], "schema_migrations")
 
 
 if __name__ == "__main__":
