@@ -84,7 +84,7 @@ class HealthAndReadinessTests(unittest.TestCase):
         payload = response.get_json()
         self.assertEqual(payload["diagnostics"]["reason"], "initialization_pending")
         self.assertTrue(payload["diagnostics"]["initializing"])
-        self.assertFalse(payload["diagnostics"]["scheduler_running")
+        self.assertFalse(payload["diagnostics"]["scheduler_running"])
 
 
 if __name__ == "__main__":
