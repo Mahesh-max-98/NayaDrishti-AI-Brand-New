@@ -169,9 +169,15 @@ def readiness():
     from automation import database_status
     database = database_status()
     if not database["ok"]:
+        diagnostics = {
+            key: database[key]
+            for key in ("initializing", "scheduler_running", "reason", "error_type", "failed_checks")
+            if key in database
+        }
         return jsonify({
             "service": "NayaDrishti AI",
             "status": "database_not_ready",
+            "diagnostics": diagnostics
         }), 503
     return jsonify({
         "service": "NayaDrishti AI",
