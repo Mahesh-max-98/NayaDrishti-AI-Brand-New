@@ -336,7 +336,9 @@ def database_status():
         return {
             "ok": False, "database": None, "initializing": bool(DATABASE_URL),
             "scheduler_running": bool(scheduler.running),
-            "reason": "initialization_pending"
+            "reason": "initialization_pending",
+            "init_stage": DATABASE_INIT_STAGE,
+            "init_error_type": DATABASE_INIT_ERROR_TYPE
         }
     try:
         with conn() as c:
@@ -412,7 +414,8 @@ def database_status():
         return {
             "ok": True, "database": row["database_name"],
             "sources": row["source_count"],
-            "scheduler_running": bool(scheduler.running)
+            "scheduler_running": bool(scheduler.running),
+            "init_stage": DATABASE_INIT_STAGE
         }
     except Exception as exc:
         logger.exception("PostgreSQL readiness check failed.")
@@ -420,7 +423,8 @@ def database_status():
             "ok": False, "database": None,
             "scheduler_running": bool(scheduler.running),
             "reason": "database_check_failed",
-            "error_type": type(exc).__name__
+            "error_type": type(exc).__name__,
+            "init_stage": DATABASE_INIT_STAGE
         }
 
 def getset(k, d="0"):
@@ -1939,6 +1943,8 @@ def _repair_research_signals():
 # research backfills run. Render must see Gunicorn bind its port before these
 # potentially slow cross-region database operations finish.
 DATABASE_INITIALIZED = False
+DATABASE_INIT_STAGE = "not_started"
+DATABASE_INIT_ERROR_TYPE = None
 
 scheduler = BackgroundScheduler(timezone="Asia/Kathmandu")
 scheduler.add_job(
@@ -1949,9 +1955,13 @@ scheduler.add_job(
 
 
 def _initialize_database_and_scheduler():
-    global DATABASE_INITIALIZED
+    global DATABASE_INITIALIZED, DATABASE_INIT_STAGE, DATABASE_INIT_ERROR_TYPE
     try:
+        DATABASE_INIT_STAGE = "schema_migrations"
+        logger.info("NayaDrishti initializer stage: %s", DATABASE_INIT_STAGE)
         init()
+        DATABASE_INIT_STAGE = "checking_sources"
+        logger.info("NayaDrishti initializer stage: %s", DATABASE_INIT_STAGE)
         # Do not reseed or rewrite the 25 source rows on every rolling deploy.
         # Startup reseeding can contend with the live collector; seed only on a
         # genuinely empty first-install database.
@@ -1960,16 +1970,28 @@ def _initialize_database_and_scheduler():
                 "SELECT COUNT(*)::int AS count FROM sources"
             ).fetchone()["count"]
         if existing_source_count == 0:
+            DATABASE_INIT_STAGE = "seeding_sources"
+            logger.info("NayaDrishti initializer stage: %s", DATABASE_INIT_STAGE)
             seed_default_sources()
         else:
             logger.info("Using %s existing news sources; skipped startup reseeding.", existing_source_count)
+        DATABASE_INIT_STAGE = "research_backfill"
+        logger.info("NayaDrishti initializer stage: %s", DATABASE_INIT_STAGE)
         _backfill_research_fields()
+        DATABASE_INIT_STAGE = "research_signal_repair"
+        logger.info("NayaDrishti initializer stage: %s", DATABASE_INIT_STAGE)
         _repair_research_signals()
         DATABASE_INITIALIZED = True
+        DATABASE_INIT_STAGE = "starting_scheduler"
+        logger.info("NayaDrishti initializer stage: %s", DATABASE_INIT_STAGE)
         scheduler.start()
+        DATABASE_INIT_STAGE = "ready"
+        DATABASE_INIT_ERROR_TYPE = None
         logger.info("PostgreSQL initialization completed; automatic news collection scheduler started.")
-    except Exception:
+    except Exception as exc:
         DATABASE_INITIALIZED = False
+        DATABASE_INIT_STAGE = "failed"
+        DATABASE_INIT_ERROR_TYPE = type(exc).__name__
         logger.exception("PostgreSQL schema initialization or default source setup failed; scheduler will remain stopped.")
 
 
