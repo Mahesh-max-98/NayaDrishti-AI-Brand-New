@@ -58,7 +58,7 @@ DEFAULT_SOURCES = [
     ("Ratopati", "https://www.ratopati.com/feed"),
     ("The Annapurna Express", "https://theannapurnaexpress.com/"),
     ("Setopati", "https://www.setopati.com/feed"),
-    ("Nagarik News", "https://nagariknews.nagariknetwork.com/feed"),
+    ("Nagarik News", "https://nagariknews.com/"),
     ("Gorkhapatra", "https://gorkhapatraonline.com/rss"),
     ("Ujyaalo Online", "https://www.ujyaaloonline.com/"),
     ("Thaha Khabar", "https://www.thahakhabar.com/"),
@@ -82,7 +82,7 @@ def seed_default_sources():
         # Remove duplicate URL variants so each publisher has one source row.
         for name, keep_url, duplicate_urls in (
             ("Laliguras Media Network", "https://www.laligurash.com/", ["https://english.laligurash.com/"]),
-            ("Nagarik News", "https://nagariknews.nagariknetwork.com/feed", ["https://nagariknews.nagariknetwork/feed", "https://nagariknews.nagariknetwork.com/", "https://nagariknews.nagariknetwork.com.com/feed"]),
+            ("Nagarik News", "https://nagariknews.com/", ["https://nagariknews.nagariknetwork.com/feed", "https://nagariknews.nagariknetwork/feed", "https://nagariknews.nagariknetwork.com/"]),
             ("RONB / Routine of Nepal Banda", "https://www.youtube.com/@RoutineofNepalBanda", ["https://www.youtube.com/feeds/videos.xml?channel_id=UC2rariKHGBaLf0qmhWQv3KQ", "https://ronbpost.com/", "https://www.ronbpost.com/"]),
             ("Khabarhub", "https://www.khabarhub.com/feed/", ["https://khabarhub.com/"]),
             ("Nepal Samaya", "https://nepalsamaya.com/feed", ["https://nepalsamaya.com/"]),
@@ -106,6 +106,35 @@ def seed_default_sources():
             )
 
 
+def _migrate_nagarik_source(c):
+    """Move the Nagarik News collector from its retired host to the current site."""
+    applied = c.execute(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=10) AS applied"
+    ).fetchone()["applied"]
+    if applied:
+        return
+    old_url = "https://nagariknews.nagariknetwork.com/feed"
+    new_url = "https://nagariknews.com/"
+    new_source_exists = c.execute(
+        "SELECT EXISTS(SELECT 1 FROM sources WHERE url=%s) AS source_exists",
+        (new_url,)
+    ).fetchone()["source_exists"]
+    if new_source_exists:
+        c.execute("DELETE FROM sources WHERE name='Nagarik News' AND url=%s", (old_url,))
+        c.execute(
+            "UPDATE sources SET name='Nagarik News',last_checked=NULL,last_success=NULL,"
+            "last_error=NULL,last_item_count=0,consecutive_failures=0 WHERE url=%s",
+            (new_url,)
+        )
+    else:
+        c.execute(
+            "UPDATE sources SET url=%s,last_checked=NULL,last_success=NULL,last_error=NULL,"
+            "last_item_count=0,consecutive_failures=0 WHERE name='Nagarik News' AND url=%s",
+            (new_url, old_url)
+        )
+    c.execute("INSERT INTO schema_migrations(version) VALUES(10) ON CONFLICT(version) DO NOTHING")
+
+
 def init():
     with conn() as c:
         # Serialize startup migrations across overlapping Render deploy instances.
@@ -119,10 +148,10 @@ def init():
         current_version = c.execute(
             "SELECT COALESCE(MAX(version),0)::int AS version FROM schema_migrations"
         ).fetchone()["version"]
-        # All migrations through version 9 are complete. Avoid repeating
-        # table-wide cleanup UPDATEs and DDL on every Render restart; those
-        # operations can hold locks and delay the background initializer.
+        # Apply the small, idempotent source URL migration once. Avoid repeating
+        # table-wide cleanup UPDATEs and DDL on every Render restart.
         if current_version >= 9:
+            _migrate_nagarik_source(c)
             return
         # Phase 6 migration: Phase 4 introduced publisher provenance, but
         # databases already at version 4 may predate the story_sources table.
@@ -177,6 +206,7 @@ def init():
             """)
             c.execute("INSERT INTO schema_migrations(version) VALUES(6) ON CONFLICT(version) DO NOTHING")
             c.execute("INSERT INTO schema_migrations(version) VALUES(8) ON CONFLICT(version) DO NOTHING")
+        _migrate_nagarik_source(c)
             # Freeze the existing newsroom backlog out of AI auto-approval.
             # Only story IDs created after this one-time cutoff are eligible.
             c.execute("""
