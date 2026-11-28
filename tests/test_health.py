@@ -63,5 +63,29 @@ class HealthAndReadinessTests(unittest.TestCase):
         self.assertNotIn("phase", payload)
 
 
+    def test_readiness_exposes_safe_database_diagnostics(self):
+        config = {
+            "SECRET_KEY": "test-secret",
+            "ADMIN_PASSWORD": "test-password",
+            "DATABASE_URL": "postgresql://test.invalid/test_db",
+        }
+        with patch.dict(os.environ, config, clear=True), patch(
+            "automation.database_status",
+            return_value={
+                "ok": False,
+                "database": None,
+                "initializing": True,
+                "scheduler_running": False,
+                "reason": "initialization_pending",
+            },
+        ):
+            response = self.client.get("/ready")
+        self.assertEqual(response.status_code, 503)
+        payload = response.get_json()
+        self.assertEqual(payload["diagnostics"]["reason"], "initialization_pending")
+        self.assertTrue(payload["diagnostics"]["initializing"])
+        self.assertFalse(payload["diagnostics"]["scheduler_running")
+
+
 if __name__ == "__main__":
     unittest.main()
