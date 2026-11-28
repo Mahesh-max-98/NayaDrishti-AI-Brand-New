@@ -19,3 +19,5 @@ jobs:
             "https://nayadrishti-ai-brand-new.onrender.com/ready" || true
 
 # Refresh diagnostic after the latest production deployment.
+
+# Refresh diagnostic after startup-lock fix deployment.
