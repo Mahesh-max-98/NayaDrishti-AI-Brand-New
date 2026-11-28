@@ -171,7 +171,7 @@ def readiness():
     if not database["ok"]:
         diagnostics = {
             key: database[key]
-            for key in ("initializing", "scheduler_running", "reason", "error_type", "failed_checks", "init_stage", "init_error_type")
+            for key in ("initializing", "scheduler_running", "reason", "error_type", "failed_checks", "init_stage", "init_error_type", "init_migration_version")
             if key in database
         }
         return jsonify({
