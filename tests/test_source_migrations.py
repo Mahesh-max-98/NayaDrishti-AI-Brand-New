@@ -21,7 +21,7 @@ class NagarikSourceMigrationTests(unittest.TestCase):
         self.assertIn("UPDATE sources SET url=%s", update_call.args[0])
         self.assertEqual(
             update_call.args[1],
-            ("https://nagariknews.com/", "Nagarik News",
+            ("https://nagariknews.com/",
              "https://nagariknews.nagariknetwork.com/feed")
         )
         migration_call = connection.execute.call_args_list[3]
