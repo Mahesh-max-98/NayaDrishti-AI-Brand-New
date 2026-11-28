@@ -137,8 +137,6 @@ def _migrate_nagarik_source(c):
 
 def init():
     with conn() as c:
-        # Serialize startup migrations across overlapping Render deploy instances.
-        c.execute("SELECT pg_advisory_xact_lock(734921004)")
         c.execute("""
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
@@ -148,8 +146,18 @@ def init():
         current_version = c.execute(
             "SELECT COALESCE(MAX(version),0)::int AS version FROM schema_migrations"
         ).fetchone()["version"]
-        # Apply the small, idempotent source URL migration once. Avoid repeating
-        # table-wide cleanup UPDATEs and DDL on every Render restart.
+        # Completed databases do not need the migration lock on every restart.
+        # The one-time source URL update is idempotent and safe to run without it.
+        if current_version >= 9:
+            _migrate_nagarik_source(c)
+            return
+
+        # Serialize only when actual schema migrations remain, then re-check
+        # because another overlapping instance may have completed them meanwhile.
+        c.execute("SELECT pg_advisory_xact_lock(734921004)")
+        current_version = c.execute(
+            "SELECT COALESCE(MAX(version),0)::int AS version FROM schema_migrations"
+        ).fetchone()["version"]
         if current_version >= 9:
             _migrate_nagarik_source(c)
             return
@@ -1100,8 +1108,13 @@ def _record_story_source(c, story_id, source, title, summary, url, published_at)
 
 
 def _backfill_research_fields():
-    # One-time, serialized backfill; do not rewrite the entire newsroom on each restart.
+    # One-time, serialized backfill; do not lock completed databases on each restart.
     with conn() as c:
+        done = c.execute(
+            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=5) AS done"
+        ).fetchone()["done"]
+        if done:
+            return
         c.execute("SELECT pg_advisory_xact_lock(734921004)")
         done = c.execute(
             "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=5) AS done"
@@ -1910,6 +1923,11 @@ def cycle():
 def _repair_research_signals():
     """Recalculate all editorial evidence signals once using consistent rules."""
     with conn() as c:
+        done = c.execute(
+            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=7) AS done"
+        ).fetchone()["done"]
+        if done:
+            return
         c.execute("SELECT pg_advisory_xact_lock(734921004)")
         done = c.execute(
             "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=7) AS done"
