@@ -330,8 +330,9 @@ def init():
         c.execute("INSERT INTO schema_migrations(version) VALUES(8) ON CONFLICT(version) DO NOTHING")
 
 def database_status():
-    # Do not report readiness while asynchronous schema initialization is running.
-    if not DATABASE_INITIALIZED:
+    # The scheduler can only start after schema initialization succeeds. Use its
+    # live state as a second signal in case the module-level flag is stale.
+    if not DATABASE_INITIALIZED and not scheduler.running:
         return {"ok": False, "database": None, "initializing": bool(DATABASE_URL)}
     try:
         with conn() as c:
