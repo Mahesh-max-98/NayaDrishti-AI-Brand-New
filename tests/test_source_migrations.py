@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import automation
 
@@ -26,6 +26,21 @@ class NagarikSourceMigrationTests(unittest.TestCase):
         )
         migration_call = connection.execute.call_args_list[3]
         self.assertIn("VALUES(10)", migration_call.args[0])
+
+
+    def test_running_scheduler_allows_database_readiness_probe_when_flag_is_stale(self):
+        with patch.object(automation, "DATABASE_INITIALIZED", False), patch.object(
+            automation.scheduler.__class__,
+            "running",
+            new_callable=PropertyMock,
+            return_value=True
+        ), patch("automation.conn", side_effect=RuntimeError("probe")) as connect, patch.object(
+            automation.logger, "exception"
+        ):
+            result = automation.database_status()
+
+        connect.assert_called_once()
+        self.assertFalse(result["ok"])
 
 
 if __name__ == "__main__":
