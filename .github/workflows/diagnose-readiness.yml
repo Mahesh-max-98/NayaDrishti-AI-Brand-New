@@ -1,0 +1,19 @@
+name: Diagnose NayaDrishti readiness
+
+on:
+  push:
+    paths:
+      - ".github/workflows/diagnose-readiness.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print safe readiness response
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --location --connect-timeout 15 --max-time 30 \
+            "https://nayadrishti-ai-brand-new.onrender.com/ready" || true
