@@ -206,7 +206,7 @@ def init():
             """)
             c.execute("INSERT INTO schema_migrations(version) VALUES(6) ON CONFLICT(version) DO NOTHING")
             c.execute("INSERT INTO schema_migrations(version) VALUES(8) ON CONFLICT(version) DO NOTHING")
-        _migrate_nagarik_source(c)
+            _migrate_nagarik_source(c)
             # Freeze the existing newsroom backlog out of AI auto-approval.
             # Only story IDs created after this one-time cutoff are eligible.
             c.execute("""
