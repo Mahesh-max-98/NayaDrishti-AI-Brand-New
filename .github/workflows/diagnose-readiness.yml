@@ -17,3 +17,5 @@ jobs:
           set -euo pipefail
           curl --silent --show-error --location --connect-timeout 15 --max-time 30 \
             "https://nayadrishti-ai-brand-new.onrender.com/ready" || true
+
+# Refresh diagnostic after the latest production deployment.
