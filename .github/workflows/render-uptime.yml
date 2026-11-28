@@ -45,9 +45,11 @@ jobs:
           READY_URL: https://nayadrishti-ai-brand-new.onrender.com
         run: |
           set -euo pipefail
-          response="$(curl --fail --silent --show-error --location \
+          curl_status=0
+          response="$(curl --fail-with-body --silent --show-error --location \
             --connect-timeout 15 --max-time 20 \
             --retry 20 --retry-delay 10 --retry-max-time 240 --retry-all-errors \
-            "$READY_URL/ready")"
-          printf '%s\n' "$response"
-          python -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d.get("status") == "ready", "Readiness endpoint did not return status=ready"' <<< "$response"
+            "$READY_URL/ready")" || curl_status=$?
+          printf 'Readiness HTTP/curl status: %s\n%s\n' "$curl_status" "$response"
+          python -c 'import json,sys; d=json.loads(sys.stdin.read()); assert d.get("status") == "ready", "Readiness endpoint did not return status=ready; diagnostics=" + str(d.get("diagnostics", {}))' <<< "$response"
+          test "$curl_status" -eq 0
