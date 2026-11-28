@@ -333,7 +333,11 @@ def database_status():
     # The scheduler can only start after schema initialization succeeds. Use its
     # live state as a second signal in case the module-level flag is stale.
     if not DATABASE_INITIALIZED and not scheduler.running:
-        return {"ok": False, "database": None, "initializing": bool(DATABASE_URL)}
+        return {
+            "ok": False, "database": None, "initializing": bool(DATABASE_URL),
+            "scheduler_running": bool(scheduler.running),
+            "reason": "initialization_pending"
+        }
     try:
         with conn() as c:
             row = c.execute("""
@@ -368,7 +372,21 @@ def database_status():
                 "source_health_fields_ready", "default_settings_ready"
             ))
             if not ready:
-                return {"ok": False, "database": None}
+                required_checks = (
+                    "migrations_ready", "sources_ready", "stories_ready",
+                    "settings_ready", "revisions_ready", "logs_ready", "story_sources_ready",
+                    "migration_applied", "source_migration_ready", "research_migration_ready",
+                    "provenance_migration_ready", "research_backfill_ready",
+                    "publisher_provenance_ready", "research_signal_repair_ready",
+                    "ai_verification_migration_ready", "ai_verification_fields_ready",
+                    "source_health_fields_ready", "default_settings_ready"
+                )
+                return {
+                    "ok": False, "database": None,
+                    "scheduler_running": bool(scheduler.running),
+                    "reason": "schema_incomplete",
+                    "failed_checks": [key for key in required_checks if not row[key]]
+                }
 
             # Verify the app's real table is writable and readable, then roll
             # the test row back so readiness checks never leave test records.
@@ -386,11 +404,24 @@ def database_status():
             c.execute("ROLLBACK TO SAVEPOINT nd_readiness_test")
             c.execute("RELEASE SAVEPOINT nd_readiness_test")
             if not verified or verified["message"] != marker:
-                return {"ok": False, "database": None}
-        return {"ok": True, "database": row["database_name"], "sources": row["source_count"]}
-    except Exception:
+                return {
+                    "ok": False, "database": None,
+                    "scheduler_running": bool(scheduler.running),
+                    "reason": "write_probe_failed"
+                }
+        return {
+            "ok": True, "database": row["database_name"],
+            "sources": row["source_count"],
+            "scheduler_running": bool(scheduler.running)
+        }
+    except Exception as exc:
         logger.exception("PostgreSQL readiness check failed.")
-        return {"ok": False, "database": None}
+        return {
+            "ok": False, "database": None,
+            "scheduler_running": bool(scheduler.running),
+            "reason": "database_check_failed",
+            "error_type": type(exc).__name__
+        }
 
 def getset(k, d="0"):
     with conn() as c:
