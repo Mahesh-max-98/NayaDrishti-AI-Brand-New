@@ -136,30 +136,42 @@ def _migrate_nagarik_source(c):
 
 
 def init():
+    global DATABASE_INIT_STAGE, DATABASE_INIT_MIGRATION_VERSION
+    DATABASE_INIT_STAGE = "opening_migration_connection"
     with conn() as c:
+        DATABASE_INIT_STAGE = "creating_migration_table"
         c.execute("""
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
                 applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+        DATABASE_INIT_STAGE = "checking_migration_version"
         current_version = c.execute(
             "SELECT COALESCE(MAX(version),0)::int AS version FROM schema_migrations"
         ).fetchone()["version"]
+        DATABASE_INIT_MIGRATION_VERSION = current_version
         # Completed databases do not need the migration lock on every restart.
         # The one-time source URL update is idempotent and safe to run without it.
         if current_version >= 9:
+            DATABASE_INIT_STAGE = "applying_source_migration"
             _migrate_nagarik_source(c)
+            DATABASE_INIT_STAGE = "migration_complete"
             return
 
+        DATABASE_INIT_STAGE = "waiting_for_migration_lock"
         # Serialize only when actual schema migrations remain, then re-check
         # because another overlapping instance may have completed them meanwhile.
         c.execute("SELECT pg_advisory_xact_lock(734921004)")
+        DATABASE_INIT_STAGE = "rechecking_migration_version"
         current_version = c.execute(
             "SELECT COALESCE(MAX(version),0)::int AS version FROM schema_migrations"
         ).fetchone()["version"]
+        DATABASE_INIT_MIGRATION_VERSION = current_version
         if current_version >= 9:
+            DATABASE_INIT_STAGE = "applying_source_migration"
             _migrate_nagarik_source(c)
+            DATABASE_INIT_STAGE = "migration_complete"
             return
         # Phase 6 migration: Phase 4 introduced publisher provenance, but
         # databases already at version 4 may predate the story_sources table.
@@ -346,7 +358,8 @@ def database_status():
             "scheduler_running": bool(scheduler.running),
             "reason": "initialization_pending",
             "init_stage": DATABASE_INIT_STAGE,
-            "init_error_type": DATABASE_INIT_ERROR_TYPE
+            "init_error_type": DATABASE_INIT_ERROR_TYPE,
+            "init_migration_version": DATABASE_INIT_MIGRATION_VERSION
         }
     try:
         with conn() as c:
@@ -1963,6 +1976,7 @@ def _repair_research_signals():
 DATABASE_INITIALIZED = False
 DATABASE_INIT_STAGE = "not_started"
 DATABASE_INIT_ERROR_TYPE = None
+DATABASE_INIT_MIGRATION_VERSION = None
 
 scheduler = BackgroundScheduler(timezone="Asia/Kathmandu")
 scheduler.add_job(
